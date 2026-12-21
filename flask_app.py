@@ -41,6 +41,26 @@ def index():
     return render_template("index.html", classes=CLASSES, hazards=list(HAZARD_CLASSES))
 
 
+@app.route("/manifest.json")
+def manifest():
+    """Serves the PWA Web App Manifest at root scope."""
+    return send_from_directory(
+        os.path.join(BASE_DIR, "static"),
+        "manifest.json",
+        mimetype="application/manifest+json"
+    )
+
+
+@app.route("/sw.js")
+def service_worker():
+    """Serves the PWA Service Worker at root scope."""
+    return send_from_directory(
+        os.path.join(BASE_DIR, "static"),
+        "sw.js",
+        mimetype="application/javascript"
+    )
+
+
 @app.route("/api/predict", methods=["POST"])
 def predict():
     """
@@ -51,6 +71,21 @@ def predict():
     """
     try:
         audio_array = None
+        raw_threshold = None
+
+        if request.is_json and request.json:
+            raw_threshold = request.json.get("threshold")
+        elif "threshold" in request.form:
+            raw_threshold = request.form.get("threshold")
+
+        if raw_threshold is not None:
+            try:
+                t_val = float(raw_threshold)
+                if t_val > 1.0:
+                    t_val /= 100.0
+                alert_manager.confidence_threshold = max(0.50, min(0.95, t_val))
+            except (TypeError, ValueError):
+                pass
 
         # Case 1: Sample name provided in JSON
         if request.is_json and request.json and "sample_name" in request.json:
@@ -130,11 +165,12 @@ def clear_history():
 
 @app.route("/api/health", methods=["GET"])
 def health():
-    """Healthcheck endpoint for local monitoring and Hugging Face Spaces."""
+    """Healthcheck endpoint for Render, local monitoring, and Hugging Face Spaces."""
     return jsonify({
         "status": "healthy",
         "service": "AcousticGuard AI",
-        "model_loaded": model.model is not None,
+        "model_loaded": model.is_loaded,
+        "backend": model.backend,
         "classes_count": len(CLASSES)
     })
 

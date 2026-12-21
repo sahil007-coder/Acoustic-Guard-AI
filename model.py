@@ -1,10 +1,11 @@
 """
 AcousticGuard AI - CNN Classifier Architecture & Inference Engine
 Defines the Convolutional Neural Network for environmental hazard sound classification.
+Supports lightweight TFLite runtime (Render/edge) and full Keras fallback cleanly.
 """
 
 import os
-import sys
+import threading
 import warnings
 import tempfile
 
@@ -15,20 +16,6 @@ os.environ["MPLCONFIGDIR"] = os.path.join(tempfile.gettempdir(), "matplotlib")
 warnings.filterwarnings("ignore")
 
 import numpy as np
-import tensorflow as tf
-tf.get_logger().setLevel("ERROR")
-
-# Enable dynamic GPU memory growth to prevent ZeroGPU VRAM overload
-try:
-    gpus = tf.config.list_physical_devices('GPU')
-    if gpus:
-        for gpu in gpus:
-            tf.config.experimental.set_memory_growth(gpu, True)
-except Exception:
-    pass
-
-from tensorflow import keras
-from keras import layers
 
 # Defined Target Classes (aligned with ESC-50 Environmental Benchmarks & Accessibility Needs)
 CLASSES = [
@@ -52,14 +39,53 @@ HAZARD_CLASSES = {
 
 NUM_CLASSES = len(CLASSES)
 INPUT_SHAPE = (128, 94, 1)  # (n_mels, time_frames, channels)
-DEFAULT_WEIGHTS_PATH = os.path.join(os.path.dirname(__file__), "models", "acousticguard.keras")
+MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+DEFAULT_WEIGHTS_PATH = os.path.join(MODELS_DIR, "acousticguard.keras")
+DEFAULT_TFLITE_PATH = os.path.join(MODELS_DIR, "acousticguard.tflite")
 
 
-def build_acousticguard_cnn(input_shape=INPUT_SHAPE, num_classes=NUM_CLASSES) -> keras.Model:
+def _configure_tf():
+    """Lazily imports TensorFlow with dynamic GPU memory growth."""
+    import tensorflow as tf
+    tf.get_logger().setLevel("ERROR")
+    try:
+        gpus = tf.config.list_physical_devices("GPU")
+        if gpus:
+            for gpu in gpus:
+                tf.config.experimental.set_memory_growth(gpu, True)
+    except Exception:
+        pass
+    return tf
+
+
+def _get_tflite_interpreter_class():
+    """Returns lightweight TFLite Interpreter class if available."""
+    try:
+        from ai_edge_litert.interpreter import Interpreter
+        return Interpreter
+    except ImportError:
+        pass
+    try:
+        from tflite_runtime.interpreter import Interpreter
+        return Interpreter
+    except ImportError:
+        pass
+    try:
+        tf = _configure_tf()
+        return tf.lite.Interpreter
+    except ImportError:
+        return None
+
+
+def build_acousticguard_cnn(input_shape=INPUT_SHAPE, num_classes=NUM_CLASSES):
     """
     Constructs a high-accuracy 2D Convolutional Neural Network
     for real-time inference on Log-Mel Spectrogram inputs.
     """
+    tf = _configure_tf()
+    keras = tf.keras
+    layers = keras.layers
+
     model = keras.Sequential([
         layers.Input(shape=input_shape),
 
@@ -95,32 +121,63 @@ def build_acousticguard_cnn(input_shape=INPUT_SHAPE, num_classes=NUM_CLASSES) ->
 
 class AcousticGuardModel:
     """
-    Inference wrapper for loading trained weights and executing forward passes.
+    Inference wrapper supporting lightweight TFLite first and Keras fallback.
     """
-    def __init__(self, weights_path: str = DEFAULT_WEIGHTS_PATH):
+    def __init__(self, weights_path: str = DEFAULT_WEIGHTS_PATH, tflite_path: str = DEFAULT_TFLITE_PATH):
         self.weights_path = weights_path
+        self.tflite_path = tflite_path
         self.model = None
+        self.interpreter = None
+        self._input_details = None
+        self._output_details = None
+        self._lock = threading.Lock()
+        self.backend = "none"
         self._load_or_build()
 
+    @property
+    def is_loaded(self) -> bool:
+        return self.interpreter is not None or self.model is not None
+
     def _load_or_build(self):
+        # 1. Prefer lightweight TFLite runtime (~50-90 MB RAM, <0.2s boot)
+        if os.path.exists(self.tflite_path):
+            interpreter_cls = _get_tflite_interpreter_class()
+            if interpreter_cls is not None:
+                try:
+                    interp = interpreter_cls(model_path=self.tflite_path)
+                    interp.allocate_tensors()
+                    self.interpreter = interp
+                    self._input_details = interp.get_input_details()
+                    self._output_details = interp.get_output_details()
+                    self.backend = "tflite"
+                    print(f"[AcousticGuardModel] Loaded TFLite model from {self.tflite_path}")
+                    return
+                except Exception as e:
+                    print(f"[AcousticGuardModel] TFLite load failed ({e}), trying Keras...")
+
+        # 2. Fallback to Keras weights
+        tf = _configure_tf()
         if os.path.exists(self.weights_path):
             try:
-                self.model = keras.models.load_model(self.weights_path)
+                self.model = tf.keras.models.load_model(self.weights_path)
+                self.backend = "keras"
                 print(f"[AcousticGuardModel] Loaded trained model weights from {self.weights_path}")
                 return
             except Exception as e:
                 print(f"[AcousticGuardModel] Failed to load {self.weights_path} ({e}). Retraining...")
 
-        # Auto-train and export weights if missing
+        # 3. Auto-train and export weights if missing
         print("[AcousticGuardModel] Training model weights on initial startup...")
         try:
             from train import train_and_export
             train_and_export()
-            self.model = keras.models.load_model(self.weights_path)
+            self.model = tf.keras.models.load_model(self.weights_path)
+            self.backend = "keras"
             print(f"[AcousticGuardModel] Model trained and loaded successfully from {self.weights_path}")
         except Exception as e:
             print(f"[AcousticGuardModel] Fallback to direct model compilation: {e}")
             self.model = build_acousticguard_cnn()
+            self.backend = "keras"
 
     def predict(self, spectrogram: np.ndarray) -> dict:
         """
@@ -128,8 +185,15 @@ class AcousticGuardModel:
         """
         if spectrogram.ndim == 3:
             spectrogram = np.expand_dims(spectrogram, axis=0)
+        spectrogram = spectrogram.astype(np.float32, copy=False)
 
-        probs = self.model.predict(spectrogram, verbose=0)[0]
+        if self.interpreter is not None:
+            with self._lock:
+                self.interpreter.set_tensor(self._input_details[0]["index"], spectrogram)
+                self.interpreter.invoke()
+                probs = self.interpreter.get_tensor(self._output_details[0]["index"])[0]
+        else:
+            probs = self.model.predict(spectrogram, verbose=0)[0]
 
         top_idx = int(np.argmax(probs))
         top_class = CLASSES[top_idx]

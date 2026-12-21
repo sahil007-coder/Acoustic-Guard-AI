@@ -233,12 +233,15 @@ document.addEventListener("DOMContentLoaded", () => {
         analyserNode.fftSize = 2048;
         source.connect(analyserNode);
 
-        // PCM Sample Collector via ScriptProcessor
+        // PCM Sample Collector via ScriptProcessor (muted to avoid speaker echo)
         pcmBuffer = [];
         const bufferSize = 4096;
         scriptProcessor = audioContext.createScriptProcessor(bufferSize, 1, 1);
+        const silentGain = audioContext.createGain();
+        silentGain.gain.value = 0;
         source.connect(scriptProcessor);
-        scriptProcessor.connect(audioContext.destination);
+        scriptProcessor.connect(silentGain);
+        silentGain.connect(audioContext.destination);
 
         scriptProcessor.onaudioprocess = async (e) => {
           if (!isListening) return;
@@ -369,7 +372,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const response = await fetch("/api/predict", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sample_name: sampleFile })
+          body: JSON.stringify({
+            sample_name: sampleFile,
+            threshold: Number(thresholdSlider.value) / 100
+          })
         });
         const result = await response.json();
         updateUIWithPrediction(result);
@@ -386,6 +392,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const formData = new FormData();
     const fileName = audioBlobOrFile.name || "live_stream.wav";
     formData.append("audio", audioBlobOrFile, fileName);
+    formData.append("threshold", String(Number(thresholdSlider.value) / 100));
 
     try {
       bannerEngineStatus.textContent = "INFERENCE";
@@ -545,6 +552,11 @@ document.addEventListener("DOMContentLoaded", () => {
     await fetch("/api/clear_history", { method: "POST" });
     fetchHistory();
   });
+
+  // Register PWA Service Worker
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
 
   // Initial fetch
   fetchHistory();

@@ -1,0 +1,8 @@
+# Lightweight Production Dependencies for Render Free Tier (512 MB RAM)
+flask>=3.0.0
+flask-cors>=4.0.0
+gunicorn>=21.2.0
+numpy>=1.24.0
+scipy>=1.11.0
+soundfile>=0.12.1
+ai-edge-litert>=1.0.1

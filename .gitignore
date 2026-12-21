@@ -110,6 +110,7 @@ models/variables/
 *.pth
 *.onnx
 *.tflite
+!models/acousticguard.tflite
 saved_models/
 checkpoints/
 runs/

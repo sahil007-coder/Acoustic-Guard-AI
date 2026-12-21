@@ -26,7 +26,7 @@ from audio_utils import (
     SAMPLE_RATE, DURATION, extract_log_mel_spectrogram, generate_synthetic_sound
 )
 from model import (
-    CLASSES, NUM_CLASSES, INPUT_SHAPE, DEFAULT_WEIGHTS_PATH, build_acousticguard_cnn
+    CLASSES, NUM_CLASSES, INPUT_SHAPE, DEFAULT_WEIGHTS_PATH, DEFAULT_TFLITE_PATH, build_acousticguard_cnn
 )
 
 # Training Configurations
@@ -147,7 +147,14 @@ def train_and_export():
     # Save Model Weights
     os.makedirs(os.path.dirname(DEFAULT_WEIGHTS_PATH), exist_ok=True)
     model.save(DEFAULT_WEIGHTS_PATH)
-    print(f"✓ Model serialized to: {DEFAULT_WEIGHTS_PATH}\n", flush=True)
+    print(f"✓ Model serialized to: {DEFAULT_WEIGHTS_PATH}", flush=True)
+
+    # Export quantized TFLite model for lightweight cloud deployment (<3 MB)
+    converter = tf.lite.TFLiteConverter.from_keras_model(model)
+    converter.optimizations = [tf.lite.Optimize.DEFAULT]
+    with open(DEFAULT_TFLITE_PATH, "wb") as f:
+        f.write(converter.convert())
+    print(f"✓ TFLite quantized model exported to: {DEFAULT_TFLITE_PATH}\n", flush=True)
 
     # Generate reference test samples
     export_test_samples()
