@@ -75,10 +75,12 @@ def preprocess_audio_array(y: np.ndarray, sr: int) -> np.ndarray:
         new_length = int(len(y) * (SAMPLE_RATE / sr))
         y = scipy.signal.resample(y, new_length)
 
-    # Amplitude normalization to [-1.0, 1.0]
-    max_val = np.max(np.abs(y)) if len(y) > 0 else 0
-    if max_val > 1e-6:
+    # Amplitude normalization to [-1.0, 1.0], ignoring dead silence / muted mic floor
+    max_val = np.max(np.abs(y)) if len(y) > 0 else 0.0
+    if max_val >= 0.0025:
         y = y / max_val
+    else:
+        y = np.zeros_like(y)
 
     # Pad or trim to exact duration (48,000 samples)
     if len(y) < TARGET_SAMPLES:

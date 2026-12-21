@@ -9,9 +9,10 @@ from datetime import datetime
 from typing import Dict, Any, List
 
 # Stabilization Hyperparameters (matching System Design specifications)
-CONFIDENCE_THRESHOLD = 0.70    # Minimum posterior probability required
-QUEUE_SIZE = 3                 # Number of consecutive temporal frames required
-COOLDOWN_SECONDS = 3.0         # Suppression interval between identical hazard triggers
+CONFIDENCE_THRESHOLD = 0.70        # Minimum posterior probability required
+HIGH_CONFIDENCE_THRESHOLD = 0.85   # Strong real-time confidence fires without multi-frame delay
+QUEUE_SIZE = 3                     # Number of consecutive temporal frames required for borderline hits
+COOLDOWN_SECONDS = 3.0             # Suppression interval between identical hazard triggers
 
 # Acoustic Awareness classes that trigger visual accessibility notifications for deaf users
 AWARENESS_CLASSES = {
@@ -78,10 +79,10 @@ class AlertManager:
 
             # Check if current class is a danger sound
             if is_hazard:
-                # Barrier 2: Temporal Majority Voting
-                # Check if recent frames consistently agree on this hazard
+                # Barrier 2: Temporal Majority Voting (or immediate pass for very high confidence)
                 valid_entries = [e for e in self.history_queue if e is not None and e["class"] == predicted_class]
-                majority_agrees = len(valid_entries) >= (self.queue_size - 1)  # At least 2 of 3 (or 3 of 3)
+                high_conf_bypass = confidence >= max(self.confidence_threshold, HIGH_CONFIDENCE_THRESHOLD)
+                majority_agrees = high_conf_bypass or (len(valid_entries) >= (self.queue_size - 1))
 
                 if majority_agrees:
                     # Barrier 3: Cooldown Debounce

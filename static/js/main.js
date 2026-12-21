@@ -1,6 +1,5 @@
 /**
- * AcousticGuard AI - Accessible Client Controller & Audio Processor
- * Handles live Web Audio streaming, Canvas visualizer, Haptic API, Visual Strobe, and REST calls.
+ * AcousticGuard - Client Audio Streaming, Alert Tone Synthesizer, and UI Controller
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -8,6 +7,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const strobeOverlay = document.getElementById("strobeOverlay");
   const strobeText = document.getElementById("strobeText");
   const strobeSubtext = document.getElementById("strobeSubtext");
+  const dismissStrobeBtn = document.getElementById("dismissStrobeBtn");
+
+  const connectionStatus = document.getElementById("connectionStatus");
+  const connectionStatusText = document.getElementById("connectionStatusText");
 
   const mainAlertBanner = document.getElementById("mainAlertBanner");
   const bannerIcon = document.getElementById("bannerIcon");
@@ -23,49 +26,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const waveformCanvas = document.getElementById("waveformCanvas");
   const canvasCtx = waveformCanvas.getContext("2d");
 
-  // Check Secure Context on startup
-  const isSecureOrigin = window.isSecureContext || 
-    window.location.hostname === "localhost" || 
-    window.location.hostname === "127.0.0.1";
-  
-  if (!isSecureOrigin && micSecurityWarning) {
-    micSecurityWarning.classList.remove("hidden");
-  }
-
-  // Fast in-memory 16-bit PCM WAV Encoder for instant server compatibility
-  function encodeWAV(samples, sampleRate = 16000) {
-    const buffer = new ArrayBuffer(44 + samples.length * 2);
-    const view = new DataView(buffer);
-
-    function writeString(offset, string) {
-      for (let i = 0; i < string.length; i++) {
-        view.setUint8(offset + i, string.charCodeAt(i));
-      }
-    }
-
-    writeString(0, 'RIFF');
-    view.setUint32(4, 36 + samples.length * 2, true);
-    writeString(8, 'WAVE');
-    writeString(12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); // PCM format
-    view.setUint16(22, 1, true); // Mono channel
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true); // Byte rate
-    view.setUint16(32, 2, true); // Block align
-    view.setUint16(34, 16, true); // 16-bit
-    writeString(36, 'data');
-    view.setUint32(40, samples.length * 2, true);
-
-    let offset = 44;
-    for (let i = 0; i < samples.length; i++, offset += 2) {
-      let s = Math.max(-1, Math.min(1, samples[i]));
-      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-    }
-
-    return new Blob([buffer], { type: 'audio/wav' });
-  }
-
   const dropZone = document.getElementById("dropZone");
   const fileInput = document.getElementById("fileInput");
   const selectedFileInfo = document.getElementById("selectedFileInfo");
@@ -76,6 +36,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const sampleAudioPlayer = document.getElementById("sampleAudioPlayer");
 
   const toggleStrobe = document.getElementById("toggleStrobe");
+  const toggleSound = document.getElementById("toggleSound");
   const toggleVibration = document.getElementById("toggleVibration");
   const thresholdSlider = document.getElementById("thresholdSlider");
   const thresholdVal = document.getElementById("thresholdVal");
@@ -86,30 +47,122 @@ document.addEventListener("DOMContentLoaded", () => {
   const historyTableBody = document.getElementById("historyTableBody");
   const clearHistoryBtn = document.getElementById("clearHistoryBtn");
 
+  // Clean SVG Icons for Status Banner
+  const BANNER_SVGS = {
+    idle: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>`,
+    hazard: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+    awareness: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
+    normal: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
+  };
+
   // State Variables
   let isListening = false;
   let audioContext = null;
+  let alertAudioContext = null;
   let mediaStream = null;
   let analyserNode = null;
   let scriptProcessor = null;
   let pcmBuffer = [];
   let isInferring = false;
+  let muteCaptureUntil = 0;
   let animationFrameId = null;
   let currentFile = null;
   let strobeTimeout = null;
-  const TARGET_SAMPLES = 48000; // 3.0 seconds at 16 kHz
 
-  // Icons Mapping
-  const classIcons = {
-    "Siren (Emergency Vehicle)": "🚨",
-    "Car Horn (Traffic)": "🚗",
-    "Fire / Smoke Alarm": "🔥",
-    "Glass Breaking": "🪟",
-    "Dog Barking": "🐕",
-    "Door Knock / Bell": "🚪",
-    "Crying Baby": "👶",
-    "Normal Ambient": "🌿"
-  };
+  // Secure Context Notice (only visible on plain non-localhost IP HTTP)
+  const isSecureOrigin =
+    window.isSecureContext ||
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1";
+
+  if (!isSecureOrigin && micSecurityWarning) {
+    micSecurityWarning.classList.remove("hidden");
+  }
+
+  // Fast 16-bit PCM WAV Encoder
+  function encodeWAV(samples, sampleRate = 16000) {
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+
+    const writeString = (offset, str) => {
+      for (let i = 0; i < str.length; i++) {
+        view.setUint8(offset + i, str.charCodeAt(i));
+      }
+    };
+
+    writeString(0, "RIFF");
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeString(8, "WAVE");
+    writeString(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeString(36, "data");
+    view.setUint32(40, samples.length * 2, true);
+
+    let offset = 44;
+    for (let i = 0; i < samples.length; i++, offset += 2) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    }
+
+    return new Blob([buffer], { type: "audio/wav" });
+  }
+
+  // Synthesize crisp emergency warning tone in real-time via Web Audio API
+  function playHazardAlertSound(isEmergency = true) {
+    if (!toggleSound || !toggleSound.checked) return;
+
+    try {
+      if (!alertAudioContext || alertAudioContext.state === "closed") {
+        alertAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (alertAudioContext.state === "suspended") {
+        alertAudioContext.resume();
+      }
+
+      // Suppress live mic ingestion briefly so speaker chime isn't re-captured as input
+      if (isListening) {
+        muteCaptureUntil = performance.now() + (isEmergency ? 1500 : 800);
+        pcmBuffer = [];
+      }
+
+      const now = alertAudioContext.currentTime;
+      const pulses = isEmergency
+        ? [
+            { start: 0.0, dur: 0.16, freq: 880 },
+            { start: 0.22, dur: 0.16, freq: 1175 },
+            { start: 0.44, dur: 0.16, freq: 880 },
+            { start: 0.66, dur: 0.26, freq: 1175 }
+          ]
+        : [
+            { start: 0.0, dur: 0.12, freq: 660 },
+            { start: 0.16, dur: 0.16, freq: 880 }
+          ];
+
+      for (const p of pulses) {
+        const osc = alertAudioContext.createOscillator();
+        const gain = alertAudioContext.createGain();
+        osc.type = isEmergency ? "triangle" : "sine";
+        osc.frequency.setValueAtTime(p.freq, now + p.start);
+
+        gain.gain.setValueAtTime(0.001, now + p.start);
+        gain.gain.exponentialRampToValueAtTime(isEmergency ? 0.28 : 0.16, now + p.start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + p.start + p.dur);
+
+        osc.connect(gain);
+        gain.connect(alertAudioContext.destination);
+        osc.start(now + p.start);
+        osc.stop(now + p.start + p.dur + 0.02);
+      }
+    } catch (err) {
+      console.warn("Alert sound playback skipped:", err);
+    }
+  }
 
   // ==========================================
   // 1. Tab Navigation
@@ -117,11 +170,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const tabButtons = document.querySelectorAll(".tab-btn");
   const tabPanes = document.querySelectorAll(".tab-pane");
 
-  tabButtons.forEach(btn => {
+  tabButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      tabButtons.forEach(b => b.classList.remove("active"));
-      tabPanes.forEach(p => p.classList.remove("active"));
-
+      tabButtons.forEach((b) => b.classList.remove("active"));
+      tabPanes.forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
       const targetTab = document.getElementById(btn.dataset.tab);
       if (targetTab) targetTab.classList.add("active");
@@ -135,8 +187,15 @@ document.addEventListener("DOMContentLoaded", () => {
     thresholdVal.textContent = `${e.target.value}%`;
   });
 
+  if (dismissStrobeBtn) {
+    dismissStrobeBtn.addEventListener("click", () => {
+      strobeOverlay.classList.remove("active");
+      if (strobeTimeout) clearTimeout(strobeTimeout);
+    });
+  }
+
   // ==========================================
-  // 3. Audio Visualizer (Canvas Waveform)
+  // 3. Audio Visualizer
   // ==========================================
   function startVisualizer() {
     if (!audioContext || !analyserNode) return;
@@ -147,11 +206,11 @@ document.addEventListener("DOMContentLoaded", () => {
       animationFrameId = requestAnimationFrame(draw);
       analyserNode.getByteTimeDomainData(dataArray);
 
-      canvasCtx.fillStyle = "#090d16";
+      canvasCtx.fillStyle = "#12151c";
       canvasCtx.fillRect(0, 0, waveformCanvas.width, waveformCanvas.height);
 
-      canvasCtx.lineWidth = 2.5;
-      canvasCtx.strokeStyle = isListening ? "#06b6d4" : "#334155";
+      canvasCtx.lineWidth = 2;
+      canvasCtx.strokeStyle = isListening ? "#60a5fa" : "#353c4c";
       canvasCtx.beginPath();
 
       const sliceWidth = waveformCanvas.width / bufferLength;
@@ -160,12 +219,8 @@ document.addEventListener("DOMContentLoaded", () => {
       for (let i = 0; i < bufferLength; i++) {
         const v = dataArray[i] / 128.0;
         const y = (v * waveformCanvas.height) / 2;
-
-        if (i === 0) {
-          canvasCtx.moveTo(x, y);
-        } else {
-          canvasCtx.lineTo(x, y);
-        }
+        if (i === 0) canvasCtx.moveTo(x, y);
+        else canvasCtx.lineTo(x, y);
         x += sliceWidth;
       }
 
@@ -177,10 +232,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function stopVisualizer() {
     if (animationFrameId) cancelAnimationFrame(animationFrameId);
-    canvasCtx.fillStyle = "#090d16";
+    canvasCtx.fillStyle = "#12151c";
     canvasCtx.fillRect(0, 0, waveformCanvas.width, waveformCanvas.height);
-    // Draw idle centerline
-    canvasCtx.strokeStyle = "#334155";
+    canvasCtx.strokeStyle = "#272c38";
     canvasCtx.lineWidth = 1.5;
     canvasCtx.beginPath();
     canvasCtx.moveTo(0, waveformCanvas.height / 2);
@@ -194,20 +248,25 @@ document.addEventListener("DOMContentLoaded", () => {
   // ==========================================
   async function toggleMicrophone() {
     if (!isListening) {
-      // 1. Validate Browser MediaDevices Availability (Secure Context Check)
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         if (micSecurityWarning) micSecurityWarning.classList.remove("hidden");
         alert(
-          "🔒 Microphone Access Blocked by Browser Security!\n\n" +
-          "Modern browsers disable microphone access on unencrypted IP addresses (http://" + window.location.hostname + ":5000).\n\n" +
-          "👉 If on this laptop: Please open http://localhost:5000 (or http://127.0.0.1:5000).\n" +
-          "📱 If on a phone: Run 'npx localtunnel --port 5000' for free HTTPS or enable the Chrome insecure origin flag."
+          "Microphone access is blocked on insecure HTTP IP addresses (" +
+            window.location.hostname +
+            "). Open http://localhost:5000 on this PC or open the HTTPS deployment link."
         );
         return;
       }
 
       try {
-        // Request single-channel audio without constraint rejection
+        // Warm up Web Audio alert context directly from click gesture
+        if (!alertAudioContext || alertAudioContext.state === "closed") {
+          alertAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (alertAudioContext.state === "suspended") {
+          await alertAudioContext.resume();
+        }
+
         mediaStream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: false,
@@ -227,13 +286,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const slideSamples = Math.floor(targetSamples / 2);
 
         const source = audioContext.createMediaStreamSource(mediaStream);
-
-        // Visualizer Analyser Node
         analyserNode = audioContext.createAnalyser();
         analyserNode.fftSize = 2048;
         source.connect(analyserNode);
 
-        // PCM Sample Collector via ScriptProcessor (muted to avoid speaker echo)
         pcmBuffer = [];
         const bufferSize = 4096;
         scriptProcessor = audioContext.createScriptProcessor(bufferSize, 1, 1);
@@ -245,12 +301,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
         scriptProcessor.onaudioprocess = async (e) => {
           if (!isListening) return;
+          if (performance.now() < muteCaptureUntil) return;
+
           const inputData = e.inputBuffer.getChannelData(0);
           for (let i = 0; i < inputData.length; i++) {
             pcmBuffer.push(inputData[i]);
           }
 
-          // When we accumulate 3 seconds of audio at hardware sample rate
           if (pcmBuffer.length >= targetSamples && !isInferring) {
             const chunk = pcmBuffer.slice(0, targetSamples);
             pcmBuffer = pcmBuffer.slice(slideSamples);
@@ -269,19 +326,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
         isListening = true;
         micToggleBtn.classList.add("btn-recording");
-        micBtnText.textContent = "Stop Real-Time Listening";
+        micBtnText.textContent = "Stop Listening";
         micRecordingBadge.classList.remove("hidden");
+        connectionStatus.classList.add("is-live");
+        connectionStatusText.textContent = "Listening";
         if (micSecurityWarning) micSecurityWarning.classList.add("hidden");
         startVisualizer();
 
-        bannerTitle.textContent = "Listening to Live Ambient Audio...";
-        bannerSubtitle.textContent = "Streaming 3-second PCM windows to CNN inference pipeline";
+        bannerTitle.textContent = "Listening for Environmental Sounds";
+        bannerSubtitle.textContent = "Processing live 3-second microphone windows.";
       } catch (err) {
         console.error("Microphone Access Error:", err);
         alert("Microphone Access Error: " + err.message);
       }
     } else {
-      // Stop listening
       isListening = false;
       if (scriptProcessor) {
         scriptProcessor.disconnect();
@@ -289,7 +347,7 @@ document.addEventListener("DOMContentLoaded", () => {
         scriptProcessor = null;
       }
       if (mediaStream) {
-        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream.getTracks().forEach((track) => track.stop());
         mediaStream = null;
       }
       if (audioContext && audioContext.state !== "closed") {
@@ -299,12 +357,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
       pcmBuffer = [];
       micToggleBtn.classList.remove("btn-recording");
-      micBtnText.textContent = "Start Real-Time Listening";
+      micBtnText.textContent = "Start Listening";
       micRecordingBadge.classList.add("hidden");
+      connectionStatus.classList.remove("is-live");
+      connectionStatusText.textContent = "Ready";
       stopVisualizer();
 
-      bannerTitle.textContent = "Monitoring Paused";
-      bannerSubtitle.textContent = "Press Start Listening or select a sample above to resume.";
+      bannerIcon.innerHTML = BANNER_SVGS.idle;
+      bannerTitle.textContent = "Monitoring Standby";
+      bannerSubtitle.textContent = "Start listening or run a sample clip to monitor.";
     }
   }
 
@@ -349,24 +410,22 @@ document.addEventListener("DOMContentLoaded", () => {
     analyzeFileBtn.textContent = "Analyzing...";
     analyzeFileBtn.disabled = true;
     await sendAudioForPrediction(currentFile);
-    analyzeFileBtn.textContent = "Analyze Audio";
+    analyzeFileBtn.textContent = "Analyze";
     analyzeFileBtn.disabled = false;
   });
 
   // ==========================================
-  // 6. 1-Click Test Samples
+  // 6. Reference Sample Clips
   // ==========================================
-  sampleButtons.forEach(btn => {
+  sampleButtons.forEach((btn) => {
     btn.addEventListener("click", async () => {
       const sampleFile = btn.dataset.sample;
       if (!sampleFile) return;
 
-      // Play audio preview
       sampleAudioPlayer.src = `/api/sample/${sampleFile}`;
       sampleAudioPlayer.classList.remove("hidden");
       sampleAudioPlayer.play().catch(() => {});
 
-      // Dispatch inference request
       try {
         bannerEngineStatus.textContent = "EVALUATING";
         const response = await fetch("/api/predict", {
@@ -395,7 +454,7 @@ document.addEventListener("DOMContentLoaded", () => {
     formData.append("threshold", String(Number(thresholdSlider.value) / 100));
 
     try {
-      bannerEngineStatus.textContent = "INFERENCE";
+      bannerEngineStatus.textContent = "EVALUATING";
       const response = await fetch("/api/predict", {
         method: "POST",
         body: formData
@@ -404,12 +463,12 @@ document.addEventListener("DOMContentLoaded", () => {
       updateUIWithPrediction(result);
     } catch (err) {
       console.error("Inference Error:", err);
-      bannerSubtitle.textContent = "Error during classification. Check server logs.";
+      bannerSubtitle.textContent = "Unable to classify audio. Check server status.";
     }
   }
 
   // ==========================================
-  // 8. Update UI with Prediction & Stabilization
+  // 8. UI Update & Stabilization Display
   // ==========================================
   function updateUIWithPrediction(result) {
     if (!result.success) {
@@ -429,97 +488,115 @@ document.addEventListener("DOMContentLoaded", () => {
     } = result;
 
     const confPct = (confidence * 100).toFixed(1);
-    const icon = classIcons[predicted_class] || "🔊";
 
-    // Update Banner
-    bannerIcon.textContent = icon;
     bannerTitle.textContent = predicted_class;
     bannerSubtitle.textContent = reason;
     bannerConfidence.textContent = `${confPct}%`;
     bannerEngineStatus.textContent = status;
 
-    // Reset styles
-    mainAlertBanner.classList.remove("alert-idle", "alert-danger-active", "alert-awareness-active", "alert-normal-active");
+    mainAlertBanner.classList.remove(
+      "alert-idle",
+      "alert-danger-active",
+      "alert-awareness-active",
+      "alert-normal-active"
+    );
 
-    const isAwarenessClass = is_awareness || [
-      "Dog Barking", "Door Knock / Bell", "Crying Baby"
-    ].includes(predicted_class);
+    const isAwarenessClass =
+      is_awareness ||
+      ["Dog Barking", "Door Knock / Bell", "Crying Baby"].includes(predicted_class);
 
     if (alert_triggered && is_hazard) {
       mainAlertBanner.classList.add("alert-danger-active");
+      bannerIcon.innerHTML = BANNER_SVGS.hazard;
       triggerMultiModalAlert(predicted_class, confPct);
     } else if (isAwarenessClass && confidence >= 0.5) {
       mainAlertBanner.classList.add("alert-awareness-active");
-      // Gentle awareness haptic pulse on mobile devices
+      bannerIcon.innerHTML = BANNER_SVGS.awareness;
       if (toggleVibration && toggleVibration.checked && "vibrate" in navigator) {
         navigator.vibrate(200);
       }
     } else if (is_hazard) {
       mainAlertBanner.classList.add("alert-danger-active");
+      bannerIcon.innerHTML = BANNER_SVGS.hazard;
     } else {
       mainAlertBanner.classList.add("alert-normal-active");
+      bannerIcon.innerHTML = BANNER_SVGS.normal;
     }
 
-    // Update Probability Bars
+    // Match probability bars strictly by class name (immune to JSON key ordering)
     if (all_probabilities) {
-      let idx = 0;
       for (const [cls, prob] of Object.entries(all_probabilities)) {
-        const valElem = document.getElementById(`val-${idx}`);
-        const barElem = document.getElementById(`bar-${idx}`);
-        if (valElem && barElem) {
-          const pct = (prob * 100).toFixed(1);
-          valElem.textContent = `${pct}%`;
-          barElem.style.width = `${pct}%`;
+        const row = document.querySelector(`.prob-item[data-class="${CSS.escape(cls)}"]`);
+        if (!row) continue;
 
-          // Hazard bar highlight
-          const isHazardClass = [
-            "Siren (Emergency Vehicle)", "Car Horn (Traffic)", "Fire / Smoke Alarm", "Glass Breaking"
+        const valElem = row.querySelector(".prob-value");
+        const barElem = row.querySelector(".prob-bar-fill");
+        const pct = (prob * 100).toFixed(1);
+
+        if (valElem) valElem.textContent = `${pct}%`;
+        if (barElem) {
+          barElem.style.width = `${pct}%`;
+          barElem.classList.remove("hazard-fill", "awareness-fill");
+
+          const isHazardCls = [
+            "Siren (Emergency Vehicle)",
+            "Car Horn (Traffic)",
+            "Fire / Smoke Alarm",
+            "Glass Breaking"
+          ].includes(cls);
+          const isAwareCls = [
+            "Dog Barking",
+            "Door Knock / Bell",
+            "Crying Baby"
           ].includes(cls);
 
-          if (isHazardClass && prob >= 0.5) {
+          if (isHazardCls && prob >= 0.4) {
             barElem.classList.add("hazard-fill");
-          } else {
-            barElem.classList.remove("hazard-fill");
+          } else if (isAwareCls && prob >= 0.4) {
+            barElem.classList.add("awareness-fill");
           }
         }
-        idx++;
       }
     }
 
-    // Update Telemetry
     telemStatus.textContent = status;
-    telemTemporal.textContent = alert_triggered ? "VERIFIED (Passed)" : (status === "COOLDOWN_SUPPRESSED" ? "COOLDOWN (Active)" : "Tracking");
+    telemTemporal.textContent = alert_triggered
+      ? "Confirmed"
+      : status === "COOLDOWN_SUPPRESSED"
+      ? "Cooldown Active"
+      : "Monitoring";
     telemReason.textContent = reason;
 
-    // Refresh History Table
     fetchHistory();
   }
 
   // ==========================================
-  // 9. Multi-Modal Alert (Strobe & Haptic)
+  // 9. Multi-Modal Alert (Strobe, Sound Tone, Haptics)
   // ==========================================
   function triggerMultiModalAlert(hazardName, confPct) {
-    // 1. Visual Strobe for Deaf/Hard of Hearing Users
-    if (toggleStrobe.checked) {
-      strobeText.textContent = `🚨 ${hazardName.toUpperCase()}!`;
-      strobeSubtext.textContent = `Confidence: ${confPct}% • Alerting surroundings`;
+    // 1. Audible Hazard Warning Tone (works seamlessly in Real-Time Mic & Uploads)
+    playHazardAlertSound(true);
+
+    // 2. High-Contrast Visual Strobe
+    if (toggleStrobe && toggleStrobe.checked) {
+      strobeText.textContent = hazardName.toUpperCase();
+      strobeSubtext.textContent = `Confidence ${confPct}% — Verify your surroundings`;
       strobeOverlay.classList.add("active");
 
       if (strobeTimeout) clearTimeout(strobeTimeout);
       strobeTimeout = setTimeout(() => {
         strobeOverlay.classList.remove("active");
-      }, 1400); // 1.4 seconds visual flash
+      }, 1800);
     }
 
-    // 2. Tactile / Haptic Vibration Pattern
-    if (toggleVibration.checked && "vibrate" in navigator) {
-      // SOS / Warning pulse pattern: vibrate 300ms, pause 100ms, vibrate 300ms, pause 100ms, vibrate 500ms
+    // 3. Haptic Vibration Pattern
+    if (toggleVibration && toggleVibration.checked && "vibrate" in navigator) {
       navigator.vibrate([300, 100, 300, 100, 500]);
     }
   }
 
   // ==========================================
-  // 10. History Audit Log Fetching
+  // 10. Incident Log Fetching
   // ==========================================
   async function fetchHistory() {
     try {
@@ -528,21 +605,27 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!data.history || data.history.length === 0) {
         historyTableBody.innerHTML = `
           <tr class="empty-row">
-            <td colspan="5">No hazard incidents recorded yet. Trigger a sound above to test!</td>
+            <td colspan="5">No incidents recorded yet.</td>
           </tr>
         `;
         return;
       }
 
-      historyTableBody.innerHTML = data.history.map(item => `
-        <tr>
-          <td><strong>#${item.id}</strong></td>
-          <td>${item.timestamp}</td>
-          <td><span class="badge-danger">${item.hazard}</span></td>
-          <td><strong>${item.confidence}</strong></td>
-          <td><span class="badge-dispatched">${item.status}</span></td>
-        </tr>
-      `).join("");
+      historyTableBody.innerHTML = data.history
+        .map((item) => {
+          const isNotice = item.status === "NOTIFIED";
+          const badgeClass = isNotice ? "badge-awareness" : "badge-hazard";
+          return `
+            <tr>
+              <td>#${item.id}</td>
+              <td>${item.timestamp}</td>
+              <td><span class="${badgeClass}">${item.hazard}</span></td>
+              <td><strong>${item.confidence}</strong></td>
+              <td><span class="badge-status">${item.status}</span></td>
+            </tr>
+          `;
+        })
+        .join("");
     } catch (e) {
       console.warn("Failed to fetch history:", e);
     }
@@ -553,11 +636,9 @@ document.addEventListener("DOMContentLoaded", () => {
     fetchHistory();
   });
 
-  // Register PWA Service Worker
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
-  // Initial fetch
   fetchHistory();
 });

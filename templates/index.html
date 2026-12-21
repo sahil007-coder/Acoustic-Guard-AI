@@ -3,23 +3,31 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0f172a">
-  <title>AcousticGuard AI - Accessible Hazard Sound Detection</title>
+  <meta name="theme-color" content="#11141a">
+  <title>AcousticGuard — Environmental Sound Monitor</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
   <link rel="stylesheet" href="/static/css/style.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
 </head>
-<body class="theme-dark">
+<body>
 
-  <!-- Visual Strobe Overlay for High-Priority Hazard Alerts -->
-  <div id="strobeOverlay" class="strobe-overlay">
+  <!-- High-Contrast Strobe Overlay for Verified Hazard Alerts -->
+  <div id="strobeOverlay" class="strobe-overlay" role="alertdialog" aria-live="assertive" aria-labelledby="strobeText">
     <div class="strobe-content">
-      <div class="strobe-icon">🚨</div>
-      <div class="strobe-text" id="strobeText">HAZARD DETECTED!</div>
-      <div class="strobe-subtext" id="strobeSubtext">Check surroundings immediately</div>
+      <div class="strobe-icon" aria-hidden="true">
+        <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+          <line x1="12" y1="9" x2="12" y2="13"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+      </div>
+      <div class="strobe-kicker">Hazard Alert</div>
+      <div class="strobe-text" id="strobeText">HAZARD DETECTED</div>
+      <div class="strobe-subtext" id="strobeSubtext">Check your surroundings immediately</div>
+      <button type="button" id="dismissStrobeBtn" class="strobe-dismiss-btn">Dismiss</button>
     </div>
   </div>
 
@@ -27,25 +35,40 @@
     <!-- Header -->
     <header class="app-header">
       <div class="header-brand">
-        <div class="brand-badge">🛡️ AI ACCESSIBILITY</div>
-        <h1>AcousticGuard <span class="highlight">AI</span></h1>
-        <p class="subtitle">Real-Time Environmental Sound Classification & Multi-Modal Hazard Alert System</p>
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="M9 12h1.5l1.5-3 2 6 1.5-3H17"/>
+            </svg>
+          </div>
+          <div>
+            <h1>AcousticGuard</h1>
+            <p class="subtitle">Real-time environmental sound classification and hazard alerting</p>
+          </div>
+        </div>
       </div>
       <div class="header-status">
-        <div id="connectionStatus" class="status-pill status-ready">
-          <span class="status-dot"></span> System Ready
+        <div id="connectionStatus" class="status-pill">
+          <span class="status-dot"></span>
+          <span id="connectionStatusText">Ready</span>
         </div>
       </div>
     </header>
 
-    <!-- Main Alert Banner -->
+    <!-- Primary Alert Banner -->
     <section class="banner-section">
       <div id="mainAlertBanner" class="alert-banner alert-idle">
         <div class="banner-left">
-          <span id="bannerIcon" class="banner-icon">🎧</span>
+          <div id="bannerIcon" class="banner-icon-box" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+              <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+            </svg>
+          </div>
           <div class="banner-info">
-            <h2 id="bannerTitle">Monitoring Ambient Sound</h2>
-            <p id="bannerSubtitle">Awaiting live audio input, uploaded file, or test sample...</p>
+            <h2 id="bannerTitle">Monitoring Standby</h2>
+            <p id="bannerSubtitle">Start the microphone, upload an audio file, or run a sample clip.</p>
           </div>
         </div>
         <div class="banner-right">
@@ -54,143 +77,152 @@
             <span id="bannerConfidence" class="stat-val">--%</span>
           </div>
           <div class="stat-box">
-            <span class="stat-label">Alert Engine</span>
+            <span class="stat-label">State</span>
             <span id="bannerEngineStatus" class="stat-val">STANDBY</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Main Workspace Grid -->
+    <!-- Workspace Grid -->
     <main class="dashboard-grid">
 
-      <!-- Left Column: Audio Inputs & Live Capture -->
+      <!-- Left Column: Audio Input & Settings -->
       <section class="card input-card">
         <div class="card-header">
-          <h3>🎙️ Audio Ingestion</h3>
-          <span class="card-tag">16 kHz Mono</span>
+          <h3>Audio Input</h3>
+          <span class="card-meta">16 kHz Mono</span>
         </div>
 
         <!-- Input Mode Tabs -->
-        <div class="tabs-nav">
-          <button class="tab-btn active" data-tab="micTab">Live Mic</button>
-          <button class="tab-btn" data-tab="uploadTab">Upload File</button>
-          <button class="tab-btn" data-tab="sampleTab">Test Samples</button>
+        <div class="tabs-nav" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="micTab">Live Mic</button>
+          <button type="button" class="tab-btn" data-tab="uploadTab">Upload File</button>
+          <button type="button" class="tab-btn" data-tab="sampleTab">Sample Clips</button>
         </div>
 
-        <!-- Tab 1: Live Mic -->
+        <!-- Tab 1: Live Microphone -->
         <div id="micTab" class="tab-pane active">
-          <!-- Browser Security Notice (Visible when accessed via non-localhost HTTP IP) -->
           <div id="micSecurityWarning" class="mic-security-warning hidden">
-            <span style="font-size: 1.4rem;">🔒</span>
             <div>
-              <strong>Microphone Security Notice:</strong> Browsers block microphone access on plain IP addresses (<code>http://10.x.x.x</code>).<br>
-              👉 <b>On this laptop:</b> Open <a href="http://localhost:5000" id="localhostLink" style="font-weight: bold; color: #38bdf8;">http://localhost:5000</a> to enable instant microphone access.<br>
-              📱 <b>On mobile:</b> Open via HTTPS tunnel (<code>npx localtunnel --port 5000</code>) or enable Chrome flag <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>.
+              <strong>Microphone access requires a secure origin.</strong>
+              Browsers disable <code>getUserMedia</code> on plain local IP addresses (<code>http://10.x.x.x</code>).
+              Open <a href="http://localhost:5000">http://localhost:5000</a> on this device, or access the deployed HTTPS URL.
             </div>
           </div>
 
           <div class="mic-controls">
-            <button id="micToggleBtn" class="btn btn-primary btn-large">
-              <span class="btn-icon">🎙️</span> <span id="micBtnText">Start Real-Time Listening</span>
+            <button type="button" id="micToggleBtn" class="btn btn-primary btn-large">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+              </svg>
+              <span id="micBtnText">Start Listening</span>
             </button>
-            <p class="input-hint">Captures 3-second audio windows and feeds to CNN classifier in real-time.</p>
+            <p class="input-hint">Streams 3-second sliding audio windows every 1.5s for classification.</p>
           </div>
+
           <div class="visualizer-container">
-            <canvas id="waveformCanvas" width="600" height="120"></canvas>
+            <canvas id="waveformCanvas" width="600" height="110"></canvas>
             <div id="micRecordingBadge" class="rec-badge hidden">
-              <span class="rec-dot"></span> LIVE AUDIO STREAM
+              <span class="rec-dot"></span> LIVE
             </div>
           </div>
         </div>
 
-        <!-- Tab 2: Upload File -->
+        <!-- Tab 2: Upload Audio File -->
         <div id="uploadTab" class="tab-pane">
           <div id="dropZone" class="drop-zone">
             <div class="drop-content">
-              <span class="drop-icon">📁</span>
-              <p>Drag & Drop an audio file here, or <label for="fileInput" class="browse-link">Browse</label></p>
-              <span class="drop-hint">Supports WAV, MP3, OGG, WebM (Auto-resampled to 16 kHz)</span>
+              <span class="drop-icon" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+              </span>
+              <p>Drop an audio file here, or <label for="fileInput" class="browse-link">browse</label></p>
+              <span class="drop-hint">WAV, OGG, FLAC, or MP3 (resampled to 16 kHz)</span>
               <input type="file" id="fileInput" accept="audio/*" class="file-input-hidden">
             </div>
           </div>
           <div id="selectedFileInfo" class="selected-file-info hidden">
             <span class="file-name" id="selectedFileName">audio_clip.wav</span>
-            <button id="analyzeFileBtn" class="btn btn-success">Analyze Audio</button>
+            <button type="button" id="analyzeFileBtn" class="btn btn-primary btn-small">Analyze</button>
           </div>
         </div>
 
-        <!-- Tab 3: Built-in Reference Test Samples -->
+        <!-- Tab 3: Reference Test Clips -->
         <div id="sampleTab" class="tab-pane">
-          <p class="input-hint">Instant 1-click test clips to verify model predictions and visual strobe:</p>
+          <p class="input-hint">Click any reference clip to test playback, spectrogram classification, and alerts:</p>
           <div class="sample-grid">
-            <button class="sample-btn hazard" data-sample="sample_siren.wav">
-              <span class="s-icon">🚨</span>
+            <button type="button" class="sample-btn hazard" data-sample="sample_siren.wav">
               <span class="s-name">Siren</span>
               <span class="s-tag danger">Hazard</span>
             </button>
-            <button class="sample-btn hazard" data-sample="sample_car_horn.wav">
-              <span class="s-icon">🚗</span>
+            <button type="button" class="sample-btn hazard" data-sample="sample_car_horn.wav">
               <span class="s-name">Car Horn</span>
               <span class="s-tag danger">Hazard</span>
             </button>
-            <button class="sample-btn hazard" data-sample="sample_fire_alarm.wav">
-              <span class="s-icon">🔥</span>
+            <button type="button" class="sample-btn hazard" data-sample="sample_fire_alarm.wav">
               <span class="s-name">Fire Alarm</span>
               <span class="s-tag danger">Hazard</span>
             </button>
-            <button class="sample-btn hazard" data-sample="sample_glass_break.wav">
-              <span class="s-icon">🪟</span>
+            <button type="button" class="sample-btn hazard" data-sample="sample_glass_break.wav">
               <span class="s-name">Glass Break</span>
               <span class="s-tag danger">Hazard</span>
             </button>
-            <button class="sample-btn" data-sample="sample_dog_bark.wav">
-              <span class="s-icon">🐕</span>
+            <button type="button" class="sample-btn awareness" data-sample="sample_dog_bark.wav">
               <span class="s-name">Dog Bark</span>
-              <span class="s-tag">Awareness</span>
+              <span class="s-tag awareness">Notice</span>
             </button>
-            <button class="sample-btn" data-sample="sample_door_knock.wav">
-              <span class="s-icon">🚪</span>
+            <button type="button" class="sample-btn awareness" data-sample="sample_door_knock.wav">
               <span class="s-name">Door Knock</span>
-              <span class="s-tag">Awareness</span>
+              <span class="s-tag awareness">Notice</span>
             </button>
-            <button class="sample-btn" data-sample="sample_baby_cry.wav">
-              <span class="s-icon">👶</span>
+            <button type="button" class="sample-btn awareness" data-sample="sample_baby_cry.wav">
               <span class="s-name">Baby Cry</span>
-              <span class="s-tag">Awareness</span>
+              <span class="s-tag awareness">Notice</span>
             </button>
-            <button class="sample-btn" data-sample="sample_ambient.wav">
-              <span class="s-icon">🌿</span>
+            <button type="button" class="sample-btn" data-sample="sample_ambient.wav">
               <span class="s-name">Ambient</span>
               <span class="s-tag normal">Normal</span>
             </button>
           </div>
-          <!-- Audio Player for sample preview -->
           <div class="audio-player-wrapper">
             <audio id="sampleAudioPlayer" controls class="sample-player hidden"></audio>
           </div>
         </div>
 
-        <!-- Accessibility Controls -->
+        <!-- Alert Preferences -->
         <div class="accessibility-settings">
-          <h4>♿ Accessibility & Alert Settings</h4>
+          <h4>Alert Preferences</h4>
           <div class="settings-row">
             <label class="toggle-control">
               <input type="checkbox" id="toggleStrobe" checked>
               <span class="toggle-slider"></span>
-              <span class="toggle-label">Visual Strobe Alert (Deaf/Hard of Hearing)</span>
+              <span class="toggle-label">Visual Strobe Overlay</span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <label class="toggle-control">
+              <input type="checkbox" id="toggleSound" checked>
+              <span class="toggle-slider"></span>
+              <span class="toggle-label">Hazardous Alert Tone (Real-Time Audio Warning)</span>
             </label>
           </div>
           <div class="settings-row">
             <label class="toggle-control">
               <input type="checkbox" id="toggleVibration" checked>
               <span class="toggle-slider"></span>
-              <span class="toggle-label">Haptic Device Vibration</span>
+              <span class="toggle-label">Mobile Vibration</span>
             </label>
           </div>
           <div class="settings-row slider-row">
             <div class="slider-header">
-              <span>Confidence Threshold:</span>
+              <span>Minimum Confidence Gate</span>
               <strong id="thresholdVal">70%</strong>
             </div>
             <input type="range" id="thresholdSlider" min="50" max="95" value="70" step="5">
@@ -198,11 +230,11 @@
         </div>
       </section>
 
-      <!-- Right Column: Model Posterior Probabilities & Stabilization Telemetry -->
+      <!-- Right Column: Classification Scores & Engine Telemetry -->
       <section class="card output-card">
         <div class="card-header">
-          <h3>📊 CNN Posterior Probabilities</h3>
-          <span class="card-tag">Log-Mel (128x94)</span>
+          <h3>Sound Classification</h3>
+          <span class="card-meta">Log-Mel 128&times;94</span>
         </div>
 
         <div class="probabilities-list" id="probabilitiesList">
@@ -210,56 +242,57 @@
           <div class="prob-item" data-class="{{ cls }}">
             <div class="prob-header">
               <span class="prob-name">
-                {% if cls in hazards %}⚠️{% else %}•{% endif %} {{ cls }}
+                <span class="cls-dot {% if cls in hazards %}dot-hazard{% elif cls in ['Dog Barking', 'Door Knock / Bell', 'Crying Baby'] %}dot-awareness{% else %}dot-normal{% endif %}"></span>
+                {{ cls }}
               </span>
-              <span class="prob-value" id="val-{{ loop.index0 }}">0.0%</span>
+              <span class="prob-value">0.0%</span>
             </div>
             <div class="prob-bar-bg">
-              <div class="prob-bar-fill" id="bar-{{ loop.index0 }}" style="width: 0%;"></div>
+              <div class="prob-bar-fill" style="width: 0%;"></div>
             </div>
           </div>
           {% endfor %}
         </div>
 
-        <!-- Telemetry Details -->
+        <!-- Engine Telemetry -->
         <div class="telemetry-panel">
           <div class="telemetry-item">
-            <span class="t-label">Prediction Status</span>
+            <span class="t-label">Engine Status</span>
             <span class="t-value" id="telemStatus">IDLE</span>
           </div>
           <div class="telemetry-item">
-            <span class="t-label">Temporal Agreement</span>
-            <span class="t-value" id="telemTemporal">Queue Ready</span>
+            <span class="t-label">Verification</span>
+            <span class="t-value" id="telemTemporal">Ready</span>
           </div>
           <div class="telemetry-item">
-            <span class="t-label">Reason / Gate</span>
-            <span class="t-value" id="telemReason">Standing by for audio</span>
+            <span class="t-label">Detail</span>
+            <span class="t-value" id="telemReason">Waiting for audio input</span>
           </div>
         </div>
       </section>
 
     </main>
 
-    <!-- Recent Incident History -->
+    <!-- Incident History Table -->
     <section class="card history-card">
       <div class="card-header">
-        <h3>📋 Recent Hazard Incident Log</h3>
-        <button id="clearHistoryBtn" class="btn btn-secondary btn-small">Clear Log</button>
+        <h3>Incident Log</h3>
+        <button type="button" id="clearHistoryBtn" class="btn btn-secondary btn-small">Clear</button>
       </div>
       <div class="table-responsive">
         <table class="history-table">
           <thead>
             <tr>
               <th>#</th>
-              <th>Timestamp</th>
-              <th>Detected Hazard Sound</th>
+              <th>Time</th>
+              <th>Sound Class</th>
               <th>Confidence</th>
-              <th>Dispatch Status</th>
+              <th>Status</th>
             </tr>
           </thead>
           <tbody id="historyTableBody">
             <tr class="empty-row">
-              <td colspan="5">No hazard incidents recorded yet. Trigger a sound above to test!</td>
+              <td colspan="5">No incidents recorded yet.</td>
             </tr>
           </tbody>
         </table>
@@ -268,8 +301,7 @@
 
     <!-- Footer -->
     <footer class="app-footer">
-      <p><strong>AcousticGuard AI</strong> &bull; Real-Time Environmental Sound Classification & Accessible Alert System</p>
-      <p class="credits">Developed by <strong>Group 17</strong> (Sakina Tikiwala, Sagar Sen, Sahil Jasuja) &bull; Medi-Caps University</p>
+      <p>AcousticGuard &mdash; Medi-Caps University, Group 17 (Sakina Tikiwala, Sagar Sen, Sahil Jasuja)</p>
     </footer>
   </div>
 
